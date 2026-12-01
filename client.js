@@ -363,8 +363,15 @@ window.__ModuleLoader__.load({
         const busyKey = `v:${row.key}:${modelKey}`
         setBusy(busyKey)
         setError('')
+        // A key typed but not yet blurred is still a draft; flush it first or the
+        // ping runs against the previous (or missing) credential.
+        clearTimeout(saveTimer.current)
+        const draftKey = (row.apiKey || '').trim()
         try {
-          const { data, rows } = await saveRows()
+          const { data, rows } = await saveRows(payloadOf(servicesRef.current, draftKey ? { [row.key]: draftKey } : {}))
+          if (draftKey) {
+            setServices((current) => current.map((entry) => (entry.key === row.key ? { ...entry, apiKey: '' } : entry)))
+          }
           const index = rows.findIndex((entry) => entry.key === row.key)
           const serviceId = data.services?.[index]?.id
           if (!serviceId) throw new Error('服务还没保存成功')
@@ -427,6 +434,11 @@ window.__ModuleLoader__.load({
             value: row.apiKey,
             onChange: (event) => patchService(row.key, { apiKey: event.target.value.trim() }),
             onBlur: () => commitKey(row),
+            onKeyDown: (event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              void commitKey(row)
+            },
             onKeyDown: (event) => { if (event.key === 'Enter') commitKey(row) },
             type: 'password',
             placeholder: live?.keyConfigured ? '已保存，留空不变' : '服务端给的 Key',
