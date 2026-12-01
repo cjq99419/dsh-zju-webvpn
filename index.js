@@ -957,9 +957,14 @@ export function createBridge(ctx, config = {}) {
   }
 
   function syncAdapters() {
-    const wanted = state.services
-      .filter((service) => verifiedModelsOf(service).length > 0)
-      .map((service) => providerIdFor(service.id))
+    const wanted = []
+    for (const service of state.services) {
+      const models = verifiedModelsOf(service)
+      // Mirror what the adapter actually exposes: the panel derives its
+      // "已接入" state from this list.
+      service.registered = models.map((model) => model.id)
+      if (models.length) wanted.push(providerIdFor(service.id))
+    }
     const llm = llmService()
     if (!llm || typeof llm.registerAdapter !== 'function') {
       state.registeredProviders = []

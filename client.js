@@ -509,7 +509,7 @@ window.__ModuleLoader__.load({
         actions: h('span', { style: { fontSize: 11.5, color: saveState === 'error' ? C.err : C.faint } },
           saveState === 'saving' ? '保存中…' : saveState === 'saved' ? '已保存' : saveState === 'error' ? '保存失败' : '自动保存'),
       },
-        h('div', { style: { fontSize: 11.5, color: C.faint } }, '每个模型单独「测试」，通过的才会写进 设置 → 模型，然后就能在输入框里选到它。'),
+        h('div', { style: { fontSize: 11.5, color: C.faint } }, '每个模型单独「测试」，通过的才会出现在输入框的模型选择里。'),
         services.map(serviceCard),
         h('div', { style: { marginTop: 12 } },
           h(Button, { onClick: addService }, '+ 添加内网服务')))
