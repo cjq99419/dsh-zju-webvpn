@@ -6,25 +6,31 @@
 
 ## 安装
 
-两种方式，任选其一。都不经过 npm registry，只要求能访问 github.com。
+插件已发布到 npm：**<https://www.npmjs.com/package/dsh-zju-webvpn>**
 
-**方式一：加索引源（一次，之后一直在）**
+**方式一：一条命令**
 
-插件 → **发现** → **添加索引源**，粘贴：
+```sh
+dsh plugin add dsh-zju-webvpn
+```
+
+**方式二：插件页面**
+
+设置 → 插件 → 发现 → 添加索引源：
 
 ```
 https://raw.githubusercontent.com/cjq99419/dsh-zju-webvpn/main/market/index.json
 ```
 
-卡片「ZJU WebVPN 模型桥接」出现后点**安装**，确认来源是 `git … @276d635`。
+卡片出现后点**安装**。索引在 GitHub 上，国内加载不出来时用方式一。
 
-**方式二：一条命令**
+**方式三：直接从 GitHub 装**（npm 用不了的时候）
 
 ```sh
-dsh plugin add git+https://github.com/cjq99419/dsh-zju-webvpn.git#276d6350f9bfb1cbcc64de8683f325e612394b5f
+dsh plugin add git+https://github.com/cjq99419/dsh-zju-webvpn.git
 ```
 
-桌面版没有命令行时用方式一。`raw.githubusercontent.com` 在国内时好时坏，加载不出索引就换代理，或者把 `market/` 目录镜像到 Gitee 后使用新的索引 URL。
+装完按 **⌘R** 刷新，左侧栏会出现「浙大内网模型」。
 
 ## 使用
 
