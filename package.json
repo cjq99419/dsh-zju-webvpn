@@ -2,7 +2,7 @@
   "name": "dsh-zju-webvpn",
   "version": "0.1.0",
   "type": "module",
-  "description": "Bridge an internal (ZJU WebVPN-only) OpenAI-compatible model into DeepSeek Harness, login wizard included",
+  "description": "DeepSeek Harness bundle: bridge ZJU WebVPN-only OpenAI-compatible models into DSH, login wizard included",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

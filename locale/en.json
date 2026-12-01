@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "ZJU WebVPN model bridge",
-    "description": "A sidebar wizard that takes the service parameters your department gave you, signs in to the ZJU WebVPN, and brings the campus-only model into DSH.",
+    "description": "Sign in to ZJU WebVPN and bring campus-only OpenAI-compatible models into DSH.",
     "detail": "docs/DETAIL.md"
   }
 }

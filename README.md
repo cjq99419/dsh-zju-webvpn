@@ -1,6 +1,6 @@
 # dsh-zju-webvpn
 
-把只在浙江大学内网可达的 OpenAI 兼容模型（学院/实验室自建的 vLLM、Ollama 之类）接进 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，登录走 ZJU WebVPN。
+登录 ZJU WebVPN，把只在浙江大学内网可达的 OpenAI 兼容模型（学院/实验室自建的 vLLM、Ollama 之类）接进 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 
 插件本身**不内置任何内网地址、模型名或 API Key**：这些都由使用者在面板里填，存在自己机器上。
 
