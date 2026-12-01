@@ -67,6 +67,7 @@ dsh plugin add git+https://github.com/cjq99419/dsh-zju-webvpn.git#276d6350f9bfb1
 
 ## 说明
 
+- 模型通过 DSH 的 `llm` 服务在运行时注册，不写你的 profile 配置；卸载插件后模型会一起消失。
 - 仅用于校方允许范围内访问自有内网服务，请遵守学校网络与账号使用规定。
 - WebVPN 的登录流程（网瑞达 wengine）可能随校方升级变化；遇到登录失败请带上面板的报错提 issue。
 

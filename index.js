@@ -133,6 +133,7 @@ export function createBridge(ctx, config = {}) {
     /** [{ id, targetBaseUrl, models: [{ id, contextWindow, maxTokens, input }] }] */
     services: [],
     registeredProviders: [],
+    adapterHandle: null,
     session: null,          // { username, ticket, urlKey, urlIv, loggedInAt }
     pending: null,          // in-flight sign-in awaiting confirmation or a code
     cookies: new Map(),
@@ -707,61 +708,281 @@ export function createBridge(ctx, config = {}) {
     return results
   }
 
-  // -------------------------------------------------------------- providers --
-  function settingsService() {
-    try { return ctx.get('settings') } catch { return undefined }
+  // ----------------------------------------------------------------- adapter --
+  // Models are published through the `llm` service instead of the user's profile
+  // config. An adapter registration belongs to this plugin's fiber, so unloading
+  // the bundle withdraws the routes: nothing is left in cordis.patch.yml and no
+  // provider can outlive the plugin.
+  function llmService() {
+    try { return ctx.get('llm') } catch { return undefined }
   }
 
-  async function registerProviders() {
-    const settings = settingsService()
-    if (!settings) throw new Error('当前 profile 没有 settings 服务，无法写入模型列表')
-    if (!state.relayPortActual) throw new Error('本地中继还没启动')
-    const descriptors = settings.describe({ redactSecrets: true })
-    const target = descriptors.find((entry) => entry.ns === 'llm-pi-ai')
-      ?? descriptors.find((entry) => JSON.stringify(entry.schema ?? {}).includes('"providers"'))
-    if (!target) throw new Error('找不到模型提供商设置（llm-pi-ai）')
+  function routeServiceOf(providerId) {
+    const service = state.services.find((entry) => providerIdFor(entry.id) === providerId)
+    if (!service) throw new Error(`未知的模型提供商：${providerId}`)
+    return service
+  }
 
-    const wanted = []
-    for (const service of state.services) {
-      const models = verifiedModelsOf(service)
-      if (!models.length) continue
-      const providerId = providerIdFor(service.id)
-      const key = await serviceKey(service)
-      if (key) await storeCredential(keyRefFor(service.id), key)
-      await settings.mutate(target.ns, [{
-        op: 'set',
-        path: ['providers', providerId],
-        value: {
-          apiKeyEnv: keyRefFor(service.id),
-          displayName: `浙大内网模型${providerId === PROVIDER_BASE ? '' : ` ${providerId.slice(PROVIDER_BASE.length + 1)}`}`,
-          api: 'openai-completions',
-          baseURL: `http://127.0.0.1:${state.relayPortActual}/s/${service.id}/v1`,
-          models: models.map((model) => ({
-            id: model.id,
-            name: model.id,
-            // DSH asks for its own default output budget when a model declares
-            // none, which overflows this class of server; always declare both.
-            contextWindow: model.contextWindow || DEFAULT_CONTEXT_WINDOW,
-            maxTokens: model.maxTokens || DEFAULT_MAX_TOKENS,
-            input: model.input,
-          })),
-        },
-      }], target.revision)
-      service.registered = [...models.map((model) => model.id)]
-      wanted.push(providerId)
+  function providerDisplayName(service) {
+    const providerId = providerIdFor(service.id)
+    return `浙大内网模型${providerId === PROVIDER_BASE ? '' : ` ${providerId.slice(PROVIDER_BASE.length + 1)}`}`
+  }
+
+  function contentText(content) {
+    if (typeof content === 'string') return content
+    if (!Array.isArray(content)) return ''
+    let text = ''
+    for (const block of content) {
+      if (block?.type === 'text' && typeof block.text === 'string') text += block.text
     }
+    return text
+  }
 
-    for (const stale of state.registeredProviders) {
-      if (wanted.includes(stale)) continue
-      try {
-        const fresh = settings.describe({ redactSecrets: true }).find((entry) => entry.ns === target.ns)
-        await settings.mutate(target.ns, [{ op: 'unset', path: ['providers', stale] }], fresh?.revision ?? target.revision)
-      } catch (error) {
-        log(`[zju-webvpn] could not drop provider ${stale}: ${error instanceof Error ? error.message : String(error)}`)
+  function openAiBody(options) {
+    const messages = []
+    if (typeof options.system === 'string' && options.system.trim()) messages.push({ role: 'system', content: options.system })
+    for (const message of options.messages ?? []) {
+      const content = message?.content
+      if (message.role === 'tool') {
+        messages.push({ role: 'tool', tool_call_id: String(message.source?.callId ?? ''), content: contentText(content) })
+        continue
+      }
+      if (message.role === 'assistant') {
+        const entry = { role: 'assistant', content: contentText(content) }
+        const calls = []
+        for (const block of Array.isArray(content) ? content : []) {
+          if (block?.type !== 'tool-call') continue
+          calls.push({
+            id: String(block.id ?? ''),
+            type: 'function',
+            function: {
+              name: String(block.name ?? ''),
+              arguments: typeof block.arguments === 'string' && block.arguments ? block.arguments : '{}',
+            },
+          })
+        }
+        if (calls.length) {
+          entry.tool_calls = calls
+          if (!entry.content) entry.content = null
+        }
+        messages.push(entry)
+        continue
+      }
+      const role = message.role === 'system' || message.role === 'developer' ? 'system' : 'user'
+      messages.push({ role, content: contentText(content) })
+    }
+    const body = { model: options.model, messages, stream: true }
+    if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body.max_tokens = options.maxTokens
+    if (typeof options.temperature === 'number') body.temperature = options.temperature
+    if (Array.isArray(options.stop) && options.stop.length) body.stop = options.stop
+    const tools = (Array.isArray(options.tools) ? options.tools : []).filter((tool) => typeof tool?.name === 'string' && tool.name)
+    if (tools.length) {
+      body.tools = tools.map((tool) => ({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: typeof tool.description === 'string' ? tool.description : '',
+          parameters: tool.parameters ?? { type: 'object', properties: {} },
+        },
+      }))
+      body.tool_choice = 'auto'
+    }
+    return body
+  }
+
+  function reasonOf(finishReason) {
+    const raw = String(finishReason ?? '')
+    if (raw === 'tool_calls' || raw === 'function_call') return { kind: 'tool-calls' }
+    if (raw === 'length') return { kind: 'max-tokens' }
+    return { kind: 'stop' }
+  }
+
+  // OpenAI chat-completions SSE -> the harness StreamChunk protocol: one
+  // block-start per content block, its deltas, one block-end, then usage and a
+  // single terminal finish chunk.
+  async function* parseOpenAiStream(response) {
+    const blocks = new Map()
+    const order = []
+    let nextIndex = 0
+    let reason
+    const usage = { inputTokens: 0, outputTokens: 0 }
+
+    const startBlock = (key, kind) => {
+      const block = { key, index: nextIndex++, kind, text: '', closed: false, call: null }
+      blocks.set(key, block)
+      order.push(block)
+      return block
+    }
+    const closeBlock = (block) => {
+      block.closed = true
+      if (block.kind === 'text') return { type: 'block-end', index: block.index, block: { type: 'text', text: block.text } }
+      if (block.kind === 'reasoning') return { type: 'block-end', index: block.index, block: { type: 'reasoning', text: block.text } }
+      return {
+        type: 'block-end',
+        index: block.index,
+        block: { type: 'tool-call', id: block.call.id, name: block.call.name, arguments: block.call.arguments || '{}' },
       }
     }
 
-    state.registeredProviders = wanted
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let finished = false
+    for await (const raw of response.body) {
+      buffer += decoder.decode(raw, { stream: true })
+      let newline
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, '').trim()
+        buffer = buffer.slice(newline + 1)
+        if (!line || line.startsWith(':')) continue
+        if (!line.startsWith('data:')) continue
+        const payload = line.slice(5).trim()
+        if (payload === '[DONE]') { finished = true; break }
+        let event
+        try { event = JSON.parse(payload) } catch { continue }
+        if (event?.error) throw new Error(String(event.error.message ?? event.error))
+        if (event?.usage) {
+          usage.inputTokens = Number(event.usage.prompt_tokens ?? usage.inputTokens) || 0
+          usage.outputTokens = Number(event.usage.completion_tokens ?? usage.outputTokens) || 0
+        }
+        const choice = Array.isArray(event?.choices) ? event.choices[0] : undefined
+        const delta = choice?.delta ?? {}
+        const reasoning = typeof delta.reasoning_content === 'string'
+          ? delta.reasoning_content
+          : (typeof delta.reasoning === 'string' ? delta.reasoning : '')
+        if (reasoning) {
+          let block = blocks.get('reasoning')
+          if (!block) {
+            block = startBlock('reasoning', 'reasoning')
+            yield { type: 'block-start', index: block.index, blockType: 'reasoning' }
+          }
+          block.text += reasoning
+          yield { type: 'reasoning-delta', index: block.index, text: reasoning }
+        }
+        if (typeof delta.content === 'string' && delta.content) {
+          let block = blocks.get('text')
+          if (!block) {
+            block = startBlock('text', 'text')
+            yield { type: 'block-start', index: block.index, blockType: 'text' }
+          }
+          block.text += delta.content
+          yield { type: 'text-delta', index: block.index, text: delta.content }
+        }
+        for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+          const callKey = `call-${call.index ?? 0}`
+          let block = blocks.get(callKey)
+          if (!block) {
+            block = startBlock(callKey, 'tool-call')
+            block.call = { id: String(call.id ?? `call_${callKey}`), name: String(call.function?.name ?? ''), arguments: '' }
+            yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
+            yield { type: 'tool-call-delta', index: block.index, id: block.call.id, name: block.call.name, argumentsDelta: '' }
+          }
+          if (call.id) block.call.id = String(call.id)
+          if (call.function?.name) block.call.name = String(call.function.name)
+          const argumentsDelta = typeof call.function?.arguments === 'string' ? call.function.arguments : ''
+          if (argumentsDelta) {
+            block.call.arguments += argumentsDelta
+            yield { type: 'tool-call-delta', index: block.index, id: block.call.id, name: block.call.name, argumentsDelta }
+          }
+        }
+        if (choice?.finish_reason) reason = reasonOf(choice.finish_reason)
+      }
+      if (finished) break
+    }
+
+    if (!order.length) throw new Error('模型没有返回任何内容（响应为空）')
+    for (const block of order) {
+      if (!block.closed) yield closeBlock(block)
+    }
+    const hasToolCalls = order.some((block) => block.kind === 'tool-call')
+    yield { type: 'usage', usage }
+    yield { type: 'finish', reason: reason ?? (hasToolCalls ? { kind: 'tool-calls' } : { kind: 'stop' }) }
+  }
+
+  async function* streamModel(providerId, options) {
+    const service = routeServiceOf(providerId)
+    const entry = service.models.find((model) => model.id === options.model)
+    if (!entry) throw new Error(`模型 ${options.model} 不在 ${providerId} 的列表里`)
+    const body = Buffer.from(JSON.stringify(openAiBody(options)))
+    const response = await requestWithRecovery(service, 'POST', '/v1/chat/completions', body, options.signal)
+    if (isLoginRedirect(response)) throw new Error('WebVPN 会话已过期，请重新登录')
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      throw new Error(`上游返回 HTTP ${response.status}${text ? `：${text.slice(0, 200)}` : ''}`)
+    }
+    yield* parseOpenAiStream(response)
+  }
+
+  function modelInfoOf(providerId, modelId) {
+    const service = routeServiceOf(providerId)
+    const entry = service.models.find((model) => model.id === modelId)
+    if (!entry) throw new Error(`模型 ${modelId} 不在 ${providerId} 的列表里`)
+    return {
+      provider: providerId,
+      id: entry.id,
+      name: entry.id,
+      context: { contextWindow: entry.contextWindow || DEFAULT_CONTEXT_WINDOW },
+      defaultMaxTokens: entry.maxTokens || DEFAULT_MAX_TOKENS,
+      inputModalities: ['text'],
+    }
+  }
+
+  function createAdapter() {
+    return {
+      providerInfo(providerId) {
+        return { id: providerId, name: providerDisplayName(routeServiceOf(providerId)) }
+      },
+      providerRetryPolicy() { return undefined },
+      imageRequestPricing() { return undefined },
+      imageRequestTarget() { throw new Error('浙大内网模型只接受文本输入') },
+      async listModels(providerId) {
+        const service = routeServiceOf(providerId)
+        return verifiedModelsOf(service).map((model) => ({
+          provider: providerId,
+          id: model.id,
+          name: model.id,
+          inputModalities: ['text'],
+        }))
+      },
+      async resolveModel(providerId, modelId) {
+        return modelInfoOf(providerId, modelId)
+      },
+      async prepareCall(providerId, modelId) {
+        const info = modelInfoOf(providerId, modelId)
+        return { model: info, stream: (options) => streamModel(providerId, options) }
+      },
+      stream(options) {
+        return streamModel(options.provider, options)
+      },
+    }
+  }
+
+  function syncAdapters() {
+    const wanted = state.services
+      .filter((service) => verifiedModelsOf(service).length > 0)
+      .map((service) => providerIdFor(service.id))
+    const llm = llmService()
+    if (!llm || typeof llm.registerAdapter !== 'function') {
+      state.registeredProviders = []
+      return []
+    }
+    try {
+      if (state.adapterHandle && (!wanted.length || typeof state.adapterHandle.replace !== 'function')) {
+        state.adapterHandle()
+        state.adapterHandle = null
+      }
+      if (!wanted.length) {
+        state.registeredProviders = []
+        return []
+      }
+      if (!state.adapterHandle) state.adapterHandle = llm.registerAdapter(wanted, createAdapter())
+      else state.adapterHandle.replace(wanted)
+      state.registeredProviders = wanted
+    } catch (error) {
+      state.registeredProviders = []
+      state.lastError = error instanceof Error ? error.message : String(error)
+      log(`[zju-webvpn] could not register the model adapter: ${state.lastError}`)
+      return []
+    }
     saveServices()
     return wanted
   }
@@ -975,7 +1196,7 @@ export function createBridge(ctx, config = {}) {
       }
 
       if (action === 'register' && req.method === 'POST') {
-        const providers = await registerProviders()
+        const providers = syncAdapters()
         return json(res, 200, { ok: true, providers, ...statusView() })
       }
 
@@ -988,7 +1209,7 @@ export function createBridge(ctx, config = {}) {
         let registerError = null
         if (results.some((entry) => entry.ok)) {
           try {
-            registered = await registerProviders()
+            registered = syncAdapters()
           } catch (error) {
             registerError = error instanceof Error ? error.message : String(error)
           }
@@ -1069,6 +1290,7 @@ export function createBridge(ctx, config = {}) {
     start() {
       loadSession()
       loadServices()
+      syncAdapters()
       startRelay()
       startHeartbeat()
       storedPassword().then((password) => { if (password) state.passwordSaved = true }).catch(() => undefined)
@@ -1102,10 +1324,14 @@ export function createBridge(ctx, config = {}) {
     dispose() {
       clearInterval(state.heartbeatTimer)
       state.heartbeatTimer = null
+      try { state.adapterHandle?.() } catch { /* the fiber disposes it anyway */ }
+      state.adapterHandle = null
+      state.registeredProviders = []
       try { state.server?.close() } catch { /* ignore */ }
       state.server = null
     },
     handleApi,
+    syncAdapters,
     status: statusView,
   }
 }
@@ -1118,6 +1344,14 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     const bridge = createBridge(ctx, config ?? {})
     bridge.start()
+    // The `llm` service may mount after this plugin; publish the routes as soon
+    // as it appears instead of depending on load order.
+    let disposeInject
+    try {
+      disposeInject = ctx.inject(['llm'], () => { bridge.syncAdapters() })
+    } catch (error) {
+      console.log(`[zju-webvpn] could not follow the llm service: ${error instanceof Error ? error.message : String(error)}`)
+    }
     let disposeRoute
     try {
       const webServer = ctx.get('webServer')
@@ -1132,6 +1366,7 @@ export function apply(ctx, config) {
       console.log(`[zju-webvpn] could not mount ${API_PREFIX}: ${error instanceof Error ? error.message : String(error)}`)
     }
     return () => {
+      try { disposeInject?.() } catch { /* ignore */ }
       try { disposeRoute?.() } catch { /* ignore */ }
       bridge.dispose()
     }
