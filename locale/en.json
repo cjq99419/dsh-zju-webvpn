@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "ZJU intranet models",
+    "title": "ZJU intranet model bridge",
     "description": "Sign in to ZJU WebVPN and bring campus-only OpenAI-compatible models into DSH.",
     "detail": "docs/DETAIL.md"
   }
