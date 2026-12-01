@@ -766,6 +766,28 @@ export function createBridge(ctx, config = {}) {
     return wanted
   }
 
+  // Unloading the bundle (uninstall, profile switch, HMR) must not leave the
+  // provider entries behind: they live in the user's profile config, so
+  // nothing else would ever drop them and the models would stay selectable
+  // while their loopback relay is gone.
+  async function releaseProviders() {
+    const ids = [...state.registeredProviders]
+    state.registeredProviders = []
+    if (!ids.length) return
+    const settings = settingsService()
+    if (!settings) return
+    try {
+      const descriptors = settings.describe({ redactSecrets: true })
+      const target = descriptors.find((entry) => entry.ns === 'llm-pi-ai')
+        ?? descriptors.find((entry) => JSON.stringify(entry.schema ?? {}).includes('"providers"'))
+      if (!target) return
+      await settings.mutate(target.ns, ids.map((id) => ({ op: 'unset', path: ['providers', id] })), target.revision)
+      log(`[zju-webvpn] released providers: ${ids.join(', ')}`)
+    } catch (error) {
+      log(`[zju-webvpn] could not release providers: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   // ------------------------------------------------------------------- api --
   function statusView() {
     return {
@@ -1104,6 +1126,10 @@ export function createBridge(ctx, config = {}) {
       state.heartbeatTimer = null
       try { state.server?.close() } catch { /* ignore */ }
       state.server = null
+      // Config writes are only legal outside the load transaction, so let the
+      // current one settle before touching the profile.
+      const timer = setTimeout(() => { void releaseProviders() }, 0)
+      if (typeof timer?.unref === 'function') timer.unref()
     },
     handleApi,
     status: statusView,
