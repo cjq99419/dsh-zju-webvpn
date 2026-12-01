@@ -1,5 +1,5 @@
 /**
- * Client half: a "浙大模型" entry in the left sidebar that opens the panel for
+ * Client half: a "浙大内网模型" entry in the left sidebar that opens the panel for
  * the ZJU WebVPN bridge — a list of internal services (each with its own base
  * URL, key and models), the WebVPN account, and what is registered in DSH.
  *
@@ -555,6 +555,44 @@ window.__ModuleLoader__.load({
             }, busy === 'ticket' ? '验证中…' : '用 ticket 登录'),
             h('span', { style: { fontSize: 11.5, color: C.faint } }, '不保存密码'))))
 
+      // Confirmation and code prompts belong to the sign-in card: the flow is one
+      // account action, so a second card below it read like an unrelated notice.
+      const confirmBlock = phase === 'confirm' ? h('div', {
+        style: {
+          marginTop: 14, padding: '10px 12px', borderRadius: 8,
+          border: `1px solid ${C.warn}`, background: 'rgba(212,136,13,.06)',
+        },
+      },
+        h('div', { style: { fontSize: 12.5, color: C.text } }, '该账号已在别处登录，继续会把它踢下线。'),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
+          h(Button, {
+            primary: true, disabled: busy === 'confirm',
+            onClick: () => run('confirm', 'confirm-login', {}, afterAuth),
+          }, busy === 'confirm' ? '登录中…' : '继续登录'),
+          h(Button, { onClick: () => setPhase('idle') }, '取消'))) : null
+
+      const codeBlock = (phase === 'sms' || phase === 'totp') ? h('div', {
+        style: {
+          marginTop: 14, padding: '10px 12px', borderRadius: 8,
+          border: `1px solid ${C.warn}`, background: 'rgba(212,136,13,.06)',
+        },
+      },
+        h(Field, { label: phase === 'sms' ? `短信验证码${phone ? `（${phone}）` : ''}` : '动态口令' },
+          h('input', {
+            value: code, onChange: (event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8)),
+            placeholder: '6 位数字', inputMode: 'numeric', autoComplete: 'one-time-code', style: inputStyle(),
+          })),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 10 } },
+          h(Button, {
+            primary: true, disabled: busy === 'second' || code.length < 4,
+            onClick: () => run('second', 'second-login', { code }, afterAuth),
+          }, busy === 'second' ? '验证中…' : '提交'),
+          phase === 'sms' ? h(Button, {
+            disabled: busy === 'resend',
+            onClick: () => run('resend', 'resend-sms', {}),
+          }, busy === 'resend' ? '发送中…' : '重发') : null,
+          h(Button, { onClick: () => { setPhase('idle'); setCode('') } }, '取消'))) : null
+
       const accountSection = h(Section, {
         title: 'WebVPN 账号',
         badge: signedIn && !reauth
@@ -577,69 +615,43 @@ window.__ModuleLoader__.load({
             },
           }, busy === 'wipe' ? '清空中…' : '清空本地数据')),
       },
-        !showLoginForm
-          ? h('div', { style: { fontSize: 12.5, color: C.dim } },
-            '登录于 ',
-            status.loggedInAt ? new Date(status.loggedInAt).toLocaleString() : '—',
-            status.lastHeartbeat
-              ? h('span', { style: { color: C.faint } }, `　最近校验 ${new Date(status.lastHeartbeat).toLocaleTimeString()}`)
-              : null,
-            status.passwordSaved === false ? h('span', { style: { color: C.warn } }, '　密码未保存，过期后需重新登录') : null)
-          : h('div', null,
-            h(Field, { label: '上网账号' },
-              h('input', {
-                value: username, onChange: (event) => setUsername(event.target.value),
-                placeholder: '学号 / 工号', autoComplete: 'username', style: inputStyle(),
-              })),
-            h(Field, { label: '密码' },
-              h('input', {
-                value: password, onChange: (event) => setPassword(event.target.value),
-                type: 'password', placeholder: '登录 webvpn.zju.edu.cn 的密码',
-                autoComplete: 'current-password', style: inputStyle(),
-              })),
-            h('div', { style: { display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' } },
-              h(Button, {
-                primary: true,
-                disabled: busy === 'login' || !username.trim() || !password,
-                onClick: () => run('login', 'login', { username: username.trim(), password }, afterAuth),
-              }, busy === 'login' ? '登录中…' : '登录'),
-              status?.passwordSaved && status?.rememberedUsername
-                ? h(Button, {
-                  disabled: busy === 'restore',
-                  onClick: () => run('restore', 'restore', {}, afterAuth),
-                }, busy === 'restore' ? '登录中…' : '用已存密码登录') : null),
-            ticketBlock))
-
-      const confirmSection = phase === 'confirm' ? h(Section, { title: '需要确认', badge: h(Pill, { tone: 'warn' }, '待确认') },
         h('div', null,
-          '该账号已在别处登录，继续会把它踢下线。',
-          h('div', { style: { display: 'flex', gap: 8, marginTop: 12 } },
-            h(Button, {
-              primary: true, disabled: busy === 'confirm',
-              onClick: () => run('confirm', 'confirm-login', {}, afterAuth),
-            }, busy === 'confirm' ? '登录中…' : '继续登录'),
-            h(Button, { onClick: () => setPhase('idle') }, '取消')))) : null
-
-      const codeSection = (phase === 'sms' || phase === 'totp') ? h(Section, {
-        title: phase === 'sms' ? '短信验证' : '动态口令',
-        badge: h(Pill, { tone: 'warn' }, phone || '待输入'),
-      },
-        h('div', null,
-          h(Field, { label: '验证码' },
-            h('input', {
-              value: code, onChange: (event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8)),
-              placeholder: '6 位数字', inputMode: 'numeric', autoComplete: 'one-time-code', style: inputStyle(),
-            })),
-          h('div', { style: { display: 'flex', gap: 8, marginTop: 12 } },
-            h(Button, {
-              primary: true, disabled: busy === 'second' || code.length < 4,
-              onClick: () => run('second', 'second-login', { code }, afterAuth),
-            }, busy === 'second' ? '验证中…' : '提交'),
-            phase === 'sms' ? h(Button, {
-              disabled: busy === 'resend',
-              onClick: () => run('resend', 'resend-sms', {}),
-            }, busy === 'resend' ? '发送中…' : '重发') : null,
-            h(Button, { onClick: () => { setPhase('idle'); setCode('') } }, '取消')))) : null
+          !status
+            ? h('div', { style: { fontSize: 12.5, color: C.dim } }, '正在读取登录状态…')
+            : !showLoginForm
+              ? h('div', { style: { fontSize: 12.5, color: C.dim } },
+                '登录于 ',
+                status.loggedInAt ? new Date(status.loggedInAt).toLocaleString() : '—',
+                status.lastHeartbeat
+                  ? h('span', { style: { color: C.faint } }, `　最近校验 ${new Date(status.lastHeartbeat).toLocaleTimeString()}`)
+                  : null,
+                status.passwordSaved === false ? h('span', { style: { color: C.warn } }, '　密码未保存，过期后需重新登录') : null)
+              : h('div', null,
+                h(Field, { label: '上网账号' },
+                  h('input', {
+                    value: username, onChange: (event) => setUsername(event.target.value),
+                    placeholder: '学号 / 工号', autoComplete: 'username', style: inputStyle(),
+                  })),
+                h(Field, { label: '密码' },
+                  h('input', {
+                    value: password, onChange: (event) => setPassword(event.target.value),
+                    type: 'password', placeholder: '登录 webvpn.zju.edu.cn 的密码',
+                    autoComplete: 'current-password', style: inputStyle(),
+                  })),
+                h('div', { style: { display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' } },
+                  h(Button, {
+                    primary: true,
+                    disabled: busy === 'login' || !username.trim() || !password,
+                    onClick: () => run('login', 'login', { username: username.trim(), password }, afterAuth),
+                  }, busy === 'login' ? '登录中…' : '登录'),
+                  status?.passwordSaved && status?.rememberedUsername
+                    ? h(Button, {
+                      disabled: busy === 'restore',
+                      onClick: () => run('restore', 'restore', {}, afterAuth),
+                    }, busy === 'restore' ? '登录中…' : '用已存密码登录') : null),
+                ticketBlock),
+          confirmBlock,
+          codeBlock))
 
       const readyModels = (status?.services || []).flatMap((service) => service.registered || [])
       const readyHint = readyModels.length
@@ -661,8 +673,6 @@ window.__ModuleLoader__.load({
         h('div', { style: { maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 } },
           intro,
           accountSection,
-          confirmSection,
-          codeSection,
           servicesSection,
           readyHint))
 
@@ -681,7 +691,7 @@ window.__ModuleLoader__.load({
           name: 'main', key: PANEL_ID, inject: () => ({}),
         }, ZjuPanel))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist', id: PANEL_ID, order: 30, label: () => '浙大模型',
+          name: 'sidebar.panellist', id: PANEL_ID, order: 30, label: () => '浙大内网模型',
         }, Icon))
       },
     }

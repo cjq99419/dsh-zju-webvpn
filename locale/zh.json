@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "ZJU WebVPN 模型桥接",
+    "title": "浙大内网模型",
     "description": "登录 ZJU WebVPN，把只在校园内网可达的 OpenAI 兼容模型接进 DSH。",
     "detail": "docs/DETAIL.md"
   }
