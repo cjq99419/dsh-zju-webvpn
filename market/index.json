@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "title": {
+    "zh": "浙大内网模型",
+    "en": "ZJU intranet models"
+  },
+  "description": {
+    "zh": "通过 ZJU WebVPN 把只在校园内网可达的 OpenAI 兼容模型接进 DSH。",
+    "en": "Bridge WebVPN-only, OpenAI-compatible models into DSH."
+  },
+  "plugins": [
+    {
+      "name": "dsh-zju-webvpn",
+      "title": {
+        "zh": "ZJU WebVPN 模型桥接",
+        "en": "ZJU WebVPN model bridge"
+      },
+      "description": {
+        "zh": "左侧栏「浙大模型」分步填写学院给的内网服务参数、登录 ZJU WebVPN，把只在校园内网可达的模型接进 DSH。",
+        "en": "A sidebar wizard that takes the service parameters your department gave you, signs in to the ZJU WebVPN, and brings the campus-only model into DSH."
+      },
+      "icon": "icons/icon.png",
+      "homepage": "https://github.com/cjq99419/dsh-zju-webvpn#readme",
+      "repository": {
+        "url": "https://github.com/cjq99419/dsh-zju-webvpn"
+      },
+      "metadata": {
+        "keywords": [
+          "dsh",
+          "deepseek-harness",
+          "dsh-bundle",
+          "webvpn",
+          "zju",
+          "openai-compatible",
+          "llm-bridge"
+        ],
+        "labels": []
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1796114146,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/cjq99419/dsh-zju-webvpn",
+            "commit": "d4ec6cf06c348c7878824af117c5257def6c2b68"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-0 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}
