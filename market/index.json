@@ -39,11 +39,11 @@
       "versions": [
         {
           "version": "0.1.0",
-          "publishTimestamp": 1796114146,
+          "publishTimestamp": 1796114161,
           "source": {
             "type": "git",
             "url": "https://github.com/cjq99419/dsh-zju-webvpn",
-            "commit": "d4ec6cf06c348c7878824af117c5257def6c2b68"
+            "commit": "2cda0027aebd285a693d7cf91642a69860fd2b9a"
           },
           "engines": {
             "dsh": ">=0.2.2-0 <0.3.0"
