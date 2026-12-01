@@ -1,0 +1,5 @@
+- insert:
+    - id: zju-webvpn
+      name: dsh-zju-webvpn
+      config:
+        relayPort: 18799

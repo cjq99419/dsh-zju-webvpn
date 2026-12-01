@@ -1,0 +1,52 @@
+{
+  "name": "dsh-zju-webvpn",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Bridge an internal (ZJU WebVPN-only) OpenAI-compatible model into DeepSeek Harness, login wizard included",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.png",
+    "README.md"
+  ],
+  "dsh": {
+    "displayName": "ZJU WebVPN model bridge",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "license": "MIT",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-bundle",
+    "webvpn",
+    "zju",
+    "openai-compatible",
+    "llm-bridge"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-0 <0.3.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cjq99419/dsh-zju-webvpn"
+  },
+  "homepage": "https://github.com/cjq99419/dsh-zju-webvpn#readme"
+}
