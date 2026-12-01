@@ -58,7 +58,14 @@ window.__ModuleLoader__.load({
         : { method: 'POST', cache: 'no-store', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
       const response = await fetch(`${API}/${action}`, init)
       const data = await response.json().catch(() => null)
-      if (!data) throw new Error(`接口 ${action} 返回了非 JSON 响应（HTTP ${response.status}）`)
+      if (!data) {
+        // A 404 here means the host half is gone (bundle uninstalled or
+        // disabled) while this page still holds the client module in memory.
+        if (response.status === 404) {
+          throw new Error('插件已卸载或被停用：刷新页面（⌘R）后这个入口就会消失。')
+        }
+        throw new Error(`接口 ${action} 返回了非 JSON 响应（HTTP ${response.status}）`)
+      }
       return data
     }
 
