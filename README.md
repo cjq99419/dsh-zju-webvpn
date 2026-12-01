@@ -6,9 +6,25 @@
 
 ## 安装
 
-DSH 插件页 → **发现** → **添加索引源**，填入本索引的 URL，然后安装 `dsh-zju-webvpn`。
+两种方式，任选其一。都不经过 npm registry，只要求能访问 github.com。
 
-已经打开过「自定义插件索引」的话，也可以直接在插件页装。
+**方式一：加索引源（一次，之后一直在）**
+
+插件 → **发现** → **添加索引源**，粘贴：
+
+```
+https://raw.githubusercontent.com/cjq99419/dsh-zju-webvpn/main/market/index.json
+```
+
+卡片「ZJU WebVPN 模型桥接」出现后点**安装**，确认来源是 `git … @276d635`。
+
+**方式二：一条命令**
+
+```sh
+dsh plugin add git+https://github.com/cjq99419/dsh-zju-webvpn.git#276d6350f9bfb1cbcc64de8683f325e612394b5f
+```
+
+桌面版没有命令行时用方式一。`raw.githubusercontent.com` 在国内时好时坏，加载不出索引就换代理，或者把 `market/` 目录镜像到 Gitee 后使用新的索引 URL。
 
 ## 使用
 
