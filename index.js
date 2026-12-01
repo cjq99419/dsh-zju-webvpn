@@ -26,7 +26,7 @@
  *      ping succeeded.
  */
 import { createCipheriv } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -260,6 +260,18 @@ export function createBridge(ctx, config = {}) {
       return true
     } catch (error) {
       log(`[zju-webvpn] could not store ${ref}: ${error instanceof Error ? error.message : String(error)}`)
+      return false
+    }
+  }
+
+  async function removeCredential(ref) {
+    const service = credentials()
+    if (!service) return false
+    try {
+      if (typeof service.unset === 'function') await service.unset(ref)
+      return true
+    } catch (error) {
+      log(`[zju-webvpn] could not remove ${ref}: ${error instanceof Error ? error.message : String(error)}`)
       return false
     }
   }
@@ -992,6 +1004,58 @@ export function createBridge(ctx, config = {}) {
     return wanted
   }
 
+  // ---------------------------------------------------------------- cleanup --
+  // Everything this plugin keeps on disk belongs to it: the WebVPN ticket, the
+  // service list, and the credentials. Uninstalling the bundle must not leave
+  // any of that behind.
+  async function wipeLocalData() {
+    const refs = new Set(['ZJU_WEBVPN_PASSWORD', ...LEGACY_KEY_CREDENTIALS])
+    for (const service of state.services) refs.add(keyRefFor(service.id))
+    try { state.adapterHandle?.() } catch { /* already released */ }
+    state.adapterHandle = null
+    state.registeredProviders = []
+    state.services = []
+    state.keyPresence = {}
+    state.verified.clear()
+    state.cookies.clear()
+    state.session = null
+    state.pending = null
+    state.username = ''
+    state.passwordSaved = false
+    state.sessionExpired = false
+    state.restoreFailed = false
+    state.lastError = null
+    for (const ref of refs) await removeCredential(ref)
+    try { rmSync(stateDir, { recursive: true, force: true }) } catch (error) {
+      log(`[zju-webvpn] could not remove ${stateDir}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  // The bundle is uninstalled from another plugin's action, so the only reliable
+  // signal is the profile manifest: while it still lists this package the plugin
+  // is merely reloading, and its data must stay.
+  function profileListedSelf() {
+    for (const arg of process.argv) {
+      if (typeof arg !== 'string' || !arg.includes('profiles')) continue
+      try {
+        const manifest = join(arg, 'package.json')
+        if (!existsSync(manifest)) continue
+        const parsed = JSON.parse(readFileSync(manifest, 'utf8'))
+        const deps = { ...(parsed?.dependencies ?? {}), ...(parsed?.devDependencies ?? {}) }
+        if (Object.prototype.hasOwnProperty.call(deps, 'dsh-zju-webvpn')) return true
+      } catch { /* not a profile directory */ }
+    }
+    return false
+  }
+
+  function scheduleUninstallCleanup(attempt = 0) {
+    const timer = setTimeout(() => {
+      if (!profileListedSelf()) { void wipeLocalData(); return }
+      if (attempt < 8) scheduleUninstallCleanup(attempt + 1)
+    }, 300 + attempt * 300)
+    if (typeof timer?.unref === 'function') timer.unref()
+  }
+
   // ------------------------------------------------------------------- api --
   function statusView() {
     return {
@@ -1200,6 +1264,11 @@ export function createBridge(ctx, config = {}) {
         return json(res, 200, { ok: true, ...statusView() })
       }
 
+      if (action === 'wipe' && req.method === 'POST') {
+        await wipeLocalData()
+        return json(res, 200, { ok: true, ...statusView() })
+      }
+
       if (action === 'register' && req.method === 'POST') {
         const providers = syncAdapters()
         return json(res, 200, { ok: true, providers, ...statusView() })
@@ -1332,11 +1401,13 @@ export function createBridge(ctx, config = {}) {
       try { state.adapterHandle?.() } catch { /* the fiber disposes it anyway */ }
       state.adapterHandle = null
       state.registeredProviders = []
+      scheduleUninstallCleanup()
       try { state.server?.close() } catch { /* ignore */ }
       state.server = null
     },
     handleApi,
     syncAdapters,
+    wipeLocalData,
     status: statusView,
   }
 }

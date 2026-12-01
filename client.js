@@ -541,11 +541,22 @@ window.__ModuleLoader__.load({
         badge: signedIn && !reauth
           ? h(Pill, { tone: 'ok' }, status.username || '已登录')
           : h(Pill, { tone: 'warn' }, '未登录'),
-        actions: signedIn && !reauth
-          ? h(Button, {
-            disabled: busy === 'reauth',
-            onClick: () => run('reauth', 'logout', {}, () => { setReauth(true); setPhase('idle') }),
-          }, busy === 'reauth' ? '处理中…' : '重新登录') : null,
+        actions: h('div', { style: { display: 'flex', gap: 8 } },
+          signedIn && !reauth
+            ? h(Button, {
+              disabled: busy === 'reauth',
+              onClick: () => run('reauth', 'logout', {}, () => { setReauth(true); setPhase('idle') }),
+            }, busy === 'reauth' ? '处理中…' : '重新登录')
+            : null,
+          h(Button, {
+            disabled: busy === 'wipe',
+            onClick: () => {
+              const ok = typeof window === 'undefined' || typeof window.confirm !== 'function'
+                || window.confirm('清空本地保存的 WebVPN 会话、服务地址、模型和 Key？此操作不可撤销。')
+              if (!ok) return
+              run('wipe', 'wipe', {}, () => { setReauth(false); setPhase('idle') })
+            },
+          }, busy === 'wipe' ? '清空中…' : '清空本地数据')),
       },
         !showLoginForm
           ? h('div', { style: { fontSize: 12.5, color: C.dim } },
