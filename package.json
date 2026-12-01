@@ -48,5 +48,9 @@
     "type": "git",
     "url": "https://github.com/cjq99419/dsh-zju-webvpn"
   },
-  "homepage": "https://github.com/cjq99419/dsh-zju-webvpn#readme"
+  "homepage": "https://github.com/cjq99419/dsh-zju-webvpn#readme",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  }
 }
